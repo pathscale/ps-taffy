@@ -348,6 +348,15 @@ impl Cache {
                         continue;
                     }
 
+                    // A single-axis measurement (e.g. Horizontal during grid
+                    // column track sizing) leaves the other axis uncomputed (0).
+                    // Only reuse an entry whose computed axes cover the
+                    // requested axis.
+                    let requested_axis_bits = key.parent_size & BOTH_SIGN_BITS_MASK;
+                    if (entry.key.parent_size & requested_axis_bits) != requested_axis_bits {
+                        continue;
+                    }
+
                     if entry.key.kd_available_space == key.kd_available_space {
                         return Some(LayoutOutput::from_outer_size(entry.content));
                     }
@@ -514,5 +523,29 @@ mod relaxation_tests {
             Size { width: AvailableSpace::Definite(300.0), height: AvailableSpace::MaxContent },
         );
         assert!(cache.get(&asked).is_none(), "content wider than the offer must be re-measured");
+    }
+
+    /// A single-axis measurement (e.g. Horizontal during grid column track
+    /// sizing) leaves the unrequested axis at 0. It must not answer a later
+    /// query for the other axis, or grid rows collapse to 0px height.
+    #[test]
+    fn a_single_axis_measurement_is_not_reused_for_the_other_axis() {
+        let mut cache = Cache::new();
+        let mut stored = measure_input(
+            Size { width: None, height: None },
+            Size { width: AvailableSpace::Definite(500.0), height: AvailableSpace::MinContent },
+        );
+        stored.axis = RequestedAxis::Horizontal;
+        cache.store(&stored, LayoutOutput::from_outer_size(Size { width: 500.0, height: 0.0 }));
+
+        let mut asked = measure_input(
+            Size { width: Some(500.0), height: None },
+            Size { width: AvailableSpace::Definite(500.0), height: AvailableSpace::MinContent },
+        );
+        asked.axis = RequestedAxis::Vertical;
+        assert!(
+            cache.get(&asked).is_none(),
+            "a horizontal-only measurement must not answer a vertical query with 0 height"
+        );
     }
 }
